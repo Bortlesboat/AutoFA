@@ -2702,7 +2702,12 @@ async def _run_claude(
                             "status": message.subtype,
                             "stop_reason": message.stop_reason,
                             "num_turns": message.num_turns,
-                            "usage": message.usage,
+                            # Claude also reports nested and text fields; callers sum counts.
+                            "usage": {
+                                key: value
+                                for key, value in (message.usage or {}).items()
+                                if type(value) is int
+                            },
                             "cost_usd": message.total_cost_usd,
                             "sdk_is_error": message.is_error,
                             "sdk_errors": list(message.errors or ()),
