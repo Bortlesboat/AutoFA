@@ -1132,39 +1132,6 @@ def test_claude_tools_run_outside_the_event_loop(monkeypatch, tmp_path) -> None:
     assert tool_threads and tool_threads[0] is not threading.main_thread()
 
 
-def test_claude_usage_keeps_only_summable_counts(monkeypatch, tmp_path) -> None:
-    class Result:
-        subtype = "success"
-        is_error = False
-        session_id = "session"
-        stop_reason = "end_turn"
-        num_turns = 1
-        usage = {
-            "input_tokens": 3,
-            "cache_read_input_tokens": 20,
-            "output_tokens": 5,
-            "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
-            "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 7},
-            "service_tier": "standard",
-            "iterations": [],
-        }
-        total_cost_usd = 0
-        errors = []
-        terminal_reason = None
-
-    async def query(**_kwargs):
-        yield Result()
-
-    result = _claude(monkeypatch, tmp_path, _review(), query=query,
-                     tool=lambda *_: (lambda fn: fn), options=lambda **kwargs: kwargs,
-                     result=Result)
-
-    # The classifier adds the second pass to the first; nested values made that raise TypeError.
-    total = Counter(result["usage"])
-    total.update(result["usage"])
-    assert total == {"input_tokens": 6, "cache_read_input_tokens": 40, "output_tokens": 10}
-
-
 def test_claude_keeps_a_valid_submission_after_session_timeout(monkeypatch, tmp_path) -> None:
     review = _review()
 
@@ -1248,6 +1215,30 @@ def test_agentic_provider_classifies_without_a_prior_proposal() -> None:
     assert result["selected_code"] == "D.1"
     assert result["receipts"]["mode"] == "classification"
     assert result["usage"] == {"input_tokens": 11}
+
+
+def test_agentic_provider_sums_counts_and_keeps_full_session_usage() -> None:
+    claude_usage = {
+        "input_tokens": 3,
+        "cache_read_input_tokens": 20,
+        "output_tokens": 5,
+        "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
+        "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 7},
+        "service_tier": "standard",
+        "iterations": [],
+    }
+
+    def runner(**kwargs):
+        _complete(kwargs["review"], "The cited event supports the classification.")
+        return {"session_id": "session", "usage": claude_usage}
+
+    result = _provider(runner).classify(taxonomy=_taxonomy(), incident=INCIDENT, windows=[])
+
+    # The classifier adds the second pass to the first; nested values made that raise TypeError.
+    total = Counter(result["usage"])
+    total.update(result["usage"])
+    assert total == {"input_tokens": 6, "cache_read_input_tokens": 40, "output_tokens": 10}
+    assert result["receipts"]["session"]["usage"] == claude_usage
 
 
 def _trace_review_for_schema_parity() -> TaxonomyEvidenceReview:
