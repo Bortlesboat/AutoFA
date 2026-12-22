@@ -283,11 +283,12 @@ def _taxonomy_terms(path: Path | None) -> list[dict[str, Any]]:
         def walk(node: dict[str, Any], parents: list[str]) -> None:
             children = [child for child in node.get("children") or [] if isinstance(child, dict)]
             labels = [*parents, str(node.get("label") or node.get("id") or "")]
-            if not children and node.get("code"):
-                label = str(node.get("label") or node["code"])
+            code = str(node.get("code") or node.get("id") or "")
+            if not children and code:
+                label = str(node.get("label") or code)
                 terms.append(
                     {
-                        "code": str(node["code"]),
+                        "code": code,
                         "label": label,
                         "display_label": label.split(" · ")[-1],
                         "definition": re.sub(
@@ -943,7 +944,9 @@ def _compact_record(row: dict[str, Any]) -> dict[str, Any]:
             if row.get("selected_code") == NO_SUPPORTED_CODE or evidence_support == "insufficient"
             else "accept"
         ),
-        "selected_code": row.get("selected_code"),
+        # The page groups, filters and compares judges by this field alone, so a leaf without a
+        # code carries its ID here.
+        "selected_code": _selection_identity(row) or None,
         "selected_leaf_id": row.get("selected_leaf_id"),
         "display_mode": selected_label.split(" · ")[-1],
         "main_category": selected_path[1]
@@ -1570,7 +1573,7 @@ function inspect(id,index){
   const r=D.rollouts.find(x=>x.report_key===id);if(!r)return;
   const own=S.judge===CONSENSUS?-1:r.judgments.findIndex(j=>j.judge_name===S.judge),idx=index??(own>=0?own:r.representative??0),c=r.judgments[idx],view=own>=0?judgeView(r,r.judgments[own]):r;
   const switcher=r.judgments.length>1?`<div class="eyebrow">Judges</div><div class="judge-tabs">${r.judgments.map((j,i)=>`<button class="tab${i===idx?' active':''}" data-judge-idx="${i}" data-rollout="${esc(id)}">${esc(j.judge_name)} · ${esc(j.display_mode)}</button>`).join('')}</div>`:'';
-  const firstPass=c.reflection&&c.reflection!=='confirmed'?`<details><summary>First pass · ${esc(c.reflection)}</summary><div class="block"><b>${esc(shownCode(c.first_pass?.selected_code))}</b>\n\n${esc(c.first_pass?.rationale)}</div></details>`:'';
+  const firstPass=c.reflection&&c.reflection!=='confirmed'?`<details><summary>First pass · ${esc(c.reflection)}</summary><div class="block"><b>${esc(shownCode(c.first_pass?.selected_code||c.first_pass?.selected_leaf_id))}</b>\n\n${esc(c.first_pass?.rationale)}</div></details>`:'';
   document.getElementById('ins-title').textContent=`${r.benchmark} · ${r.task_id}:${r.repeat}`;
   document.getElementById('ins-main').innerHTML=`${switcher}<div class="eyebrow">Observed system failure</div><div class="block">${esc(c.observed_system_failure)}</div><div class="eyebrow">Localized failure <button class="term-link" data-term="earliest_unrecovered_event">info</button></div><div class="block"><b>${criticalRef(c)}</b> · ${esc(c.critical_event?.failure)}\n\nWhy earliest unrecovered: ${esc(c.critical_event?.why_earliest_unrecovered)}</div><div class="eyebrow">Judge rationale</div><div class="block">${esc(c.judge_rationale||'No judge rationale was persisted.')}</div>${firstPass}<div class="eyebrow">Causal chain · chronological display</div><ol class="chain">${(c.causal_chain_display||c.causal_chain||[]).map(x=>`<li>${sourceRef(x)} ${esc(x.claim)}<br/><span class="sub">${esc(x.evidence)}</span></li>`).join('')}</ol>`;
   document.getElementById('ins-side').innerHTML=`<div class="stats"><div class="stat"><span>Recommendation ${info(D.constants.review_status,'Recommendation')}</span>${statusCell(view)}</div><div class="stat"><span>Evidence support ${info(D.constants.evidence_support,'Evidence support')}</span><b>${esc(c.evidence_support)}</b></div><div class="stat"><span>Localization</span><b>${esc(LOCALIZATION_LABELS[c.localization_status]||c.localization_status)}</b></div></div><p><b>Failure mode</b><br/>${esc(c.display_mode)}<br/><button class="term-link" data-term="${esc(c.selected_code)}">${esc(shownCode(c.selected_code))}</button></p><p><b>Fault side</b><br/>${esc(c.fault_side)}</p><p><b>Agent</b><br/>${esc(c.agent_name)}<br/><code>${esc(c.agent_ref)}</code></p><p><b>Run</b><br/><span class="mono">${esc(r.run_id)}</span></p>${c.viewer_url?`<p><a class="source" href="${esc(c.viewer_url)}">Open rollout ↗</a></p>`:''}`;
